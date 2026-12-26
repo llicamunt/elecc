@@ -1,0 +1,21 @@
+services:
+  web:
+    build: .
+    image: elecciones-dashboard:1.0
+    ports: ["127.0.0.1:8000:8000"]   # solo local; publicar tras reverse proxy TLS
+    env_file: .env
+    read_only: true
+    tmpfs: ["/tmp"]
+    volumes: ["data:/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u;u.urlopen('http://127.0.0.1:8000/api/elecciones')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  data:

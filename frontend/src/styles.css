@@ -79,3 +79,7 @@ main{max-width:1000px;margin:0 auto;padding:1.25rem 1.25rem 3rem}
 .ctr{fill:var(--fg);font-weight:700;font-size:18px}.ctl{fill:var(--mut);font-size:10px}
 .sl{cursor:pointer;transition:opacity .15s}.sl.dim{opacity:.4}
 .sl:focus,.sl:focus-visible{outline:none}.sl:focus-visible{stroke:var(--fg);stroke-width:2.5}
+.cmparc{border-top:1px solid var(--bd);margin-top:.8rem;padding-top:.6rem}.cmparc h3{margin:0 0 .5rem;font-size:.95rem}.pick label:has(:disabled){opacity:.5}
+.pie.doble svg{width:440px}.ctr2{fill:var(--fg);font-weight:700;font-size:13px}.ctl2{fill:var(--mut);font-size:8.5px}
+.party{flex-direction:row;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.6rem}.party input[type=color]{width:44px;height:38px;padding:2px}.party input:not([type=color]){flex:1;min-width:120px}.party small{color:var(--mut);min-width:110px}
+h3{font-size:.9rem;margin:1rem 0 .2rem}

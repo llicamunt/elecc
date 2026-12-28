@@ -4,7 +4,7 @@ import { color, pc, TIPOS } from "./util.js";
 
 const W = 640, H = 260, L = 42, R = 28, T = 12, B = 28;
 
-export default function Evolution({ tipo, onTipo, rev }) {
+export default function Evolution({ colors, tipo, onTipo, rev }) {
   const { data: d, error } = useJSON("/api/evolucion?tipo=" + tipo, rev);
   const [info, setInfo] = useState("");
   useEffect(() => setInfo(""), [d]);
@@ -27,7 +27,7 @@ export default function Evolution({ tipo, onTipo, rev }) {
         {d.series.map((s, k) => {
           const pts = s.puntos.map(p => ({ ...p, cx: x(d.anios.indexOf(p.anio)), cy: y(p.pct) }));
           return (
-            <g key={s.partido} style={{ color: color(k) }}>
+            <g key={s.partido} style={{ color: colors.get(s.partido) ?? color(k) }}>
               <polyline className="ln" points={pts.map(q => q.cx + "," + q.cy).join(" ")} />
               {pts.map(q => {
                 const txt = `${s.partido} ${q.anio}: ${pc(q.pct)}`;
@@ -46,12 +46,12 @@ export default function Evolution({ tipo, onTipo, rev }) {
 
   return (
     <section className="card">
-      <h2>Evolución temporal</h2>
+      <h2>Evolució</h2>
       <p className="hint">% de voto de las últimas 10 elecciones del tipo elegido. Por defecto, el tipo de la elección activa.</p>
       <select aria-label="Tipo de elección" value={tipo} onChange={e => onTipo(e.target.value)}>
         {TIPOS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
-      {ok && <div className="legend">{d.series.map((s, k) => <span key={s.partido}><i style={{ background: color(k) }} />{s.partido}</span>)}</div>}
+      {ok && <div className="legend">{d.series.map((s, k) => <span key={s.partido}><i style={{ background: colors.get(s.partido) ?? color(k) }} />{s.partido}</span>)}</div>}
       <div className="chart"><div className="evo">{chart}</div></div>
       <p className="hint" role="status">{info}</p>
       <p className="hint" role="status">{msg}</p>

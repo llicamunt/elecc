@@ -1,68 +1,48 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useJSON } from "./hooks.js";
-import { fmt, pc, TIPOS } from "./util.js";
+import { color, TIPOS } from "./util.js";
+import DoubleArc from "./DoubleArc.jsx";
 
-export default function Compare({ list }) {
-  const [ctipo, setCtipo] = useState("");
-  const [chosen, setChosen] = useState([]);
-  const [info, setInfo] = useState("");
-  useEffect(() => setChosen(c => {
-    const n = c.filter(x => list.some(e => e.eleccion === x));
-    return n.length === c.length ? c : n;
-  }), [list]);
+// Compara 2 elecciones del mismo tipo: arcos concéntricos, la más reciente por fuera.
+export default function Compare({ colors, list, defTipo, rev }) {
+  const [ctipo, setCtipo] = useState(null);
+  const [chosen, setChosen] = useState(null); // null = las 2 más recientes del tipo
+  const tipo = ctipo ?? defTipo;
+  const options = list.filter(e => e.tipo === tipo); // ya ordenadas: la más reciente primero
+  const sel = options.filter((e, n) => (chosen ? chosen.includes(e.eleccion) : n < 2)).map(e => e.eleccion);
+  const url = sel.length === 2 ? "/api/comparar?" + sel.map(x => "e=" + encodeURIComponent(x)).join("&") : null;
+  const { data, error } = useJSON(url, rev);
 
-  const valid = chosen.length >= 2 && chosen.length <= 6;
-  const { data, error } = useJSON(valid ? "/api/comparar?" + chosen.map(x => "e=" + encodeURIComponent(x)).join("&") : null);
-  useEffect(() => setInfo(""), [data]);
-  const toggle = v => setChosen(c => c.includes(v) ? c.filter(x => x !== v) : [...c, v]);
-  const msg = valid ? error : `Selecciona entre 2 y 6 elecciones (${chosen.length} marcadas).`;
-  const shown = valid ? data : null;
-  const max = shown ? Math.max(1, ...shown.partidos.flatMap(p => Object.values(p.valores).map(v => v.pct))) : 1;
+  const toggle = v => {
+    setCtipo(tipo);
+    setChosen(sel.includes(v) ? sel.filter(x => x !== v) : [...sel, v].slice(0, 2));
+  };
+  // El mismo partido conserva color y orden en los dos arcos.
+  const arcs = useMemo(() => (data ? data.elecciones.map(e => ({
+    eleccion: e.eleccion,
+    parts: data.partidos.map((p, k) => ({ partido: p.partido, color: colors.get(p.partido) ?? color(k), ...p.valores[e.eleccion] })).filter(p => p.votos !== undefined),
+  })) : []), [data, colors]);
+  const fresh = url && arcs.every(a => sel.includes(a.eleccion));
+  const msg = options.length < 2 ? "Se necesitan al menos 2 elecciones de este tipo."
+    : sel.length < 2 ? `Selecciona 2 elecciones (${sel.length} marcadas).` : error;
 
   return (
     <section className="card">
-      <h2>Comparar elecciones</h2>
-      <p className="hint">Porcentaje sobre el total de cada elección (2 a 6).</p>
-      <select aria-label="Filtrar por tipo" value={ctipo} onChange={e => setCtipo(e.target.value)}>
-        <option value="">Todos los tipos</option>
+      <h2>Comparar</h2>
+      <p className="hint">2 elecciones del mismo tipo: la más reciente en el arco exterior y la anterior en el interior.</p>
+      <select aria-label="Tipo a comparar" value={tipo} onChange={e => { setCtipo(e.target.value); setChosen(null); }}>
         {TIPOS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
       <div className="pick">
-        {list.filter(e => !ctipo || e.tipo === ctipo).map(e => (
+        {options.map(e => (
           <label key={e.eleccion}>
-            <input type="checkbox" checked={chosen.includes(e.eleccion)} onChange={() => toggle(e.eleccion)} />{e.eleccion}
+            <input type="checkbox" checked={sel.includes(e.eleccion)} disabled={sel.length >= 2 && !sel.includes(e.eleccion)}
+              onChange={() => toggle(e.eleccion)} />{e.eleccion}
           </label>
         ))}
       </div>
-      {shown && (
-        <>
-          <div className="legend">
-            {shown.elecciones.map((e, k) => <span key={e.eleccion}><i className={"c" + k} />{e.eleccion} ({fmt(e.total)})</span>)}
-          </div>
-          <div className="chart">
-            <div className="cmp">
-              {shown.partidos.map(p => (
-                <div className="grp" key={p.partido}>
-                  <div className="cols">
-                    {shown.elecciones.map((e, k) => {
-                      const v = p.valores[e.eleccion], val = v ? v.pct : 0;
-                      const txt = `${p.partido} · ${e.eleccion}: ${pc(val)}` + (v ? ` · ${fmt(v.votos)} votos` : "");
-                      return (
-                        <div className="col" key={e.eleccion} tabIndex={0} onClick={() => setInfo(txt)} onFocus={() => setInfo(txt)}>
-                          <small>{shown.elecciones.length <= 3 ? pc(val) : ""}</small>
-                          <i className={"c" + k} style={{ height: (val / max * 85) + "%" }} title={txt} />
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <span className="lbl">{p.partido}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
-      <p className="hint" role="status">{info}</p>
+      {sel.length === 2 && <p className="hint">Para cambiar, desmarca una elección y marca otra.</p>}
+      {fresh && arcs.length === 2 && <DoubleArc arcs={arcs} />}
       <p className="hint" role="status">{msg}</p>
     </section>
   );

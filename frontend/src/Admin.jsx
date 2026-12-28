@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { api, getJSON } from "./api.js";
 import { fmt } from "./util.js";
+import Parties from "./Parties.jsx";
 
 // El token solo vive en memoria (estado de React); nunca se guarda en el navegador.
-export default function Admin({ onChange }) {
+export default function Admin({ parties, onChange }) {
   const [token, setToken] = useState("");
   const [modo, setModo] = useState("append");
   const [alias, setAlias] = useState("");
@@ -42,9 +43,11 @@ export default function Admin({ onChange }) {
 
   return (
     <>
-      <header><p className="crumb">Elecciones / Datos</p><h1>Datos</h1><p>Carga de resultados (CSV o Excel) y normalización de nombres de partido.</p></header>
+      <header><p className="crumb">Elecciones / Dades</p><h1>Dades</h1><p>Carga de resultados (CSV o Excel) y normalización de nombres de partido.</p></header>
+      <Parties parties={parties} token={token} onToken={setToken} onChange={onChange} />
       <section className="card">
-      <h2>Cargar datos</h2>
+      <h2>Importar / Exportar</h2>
+      <h3>Importar</h3>
       <form onSubmit={upload}>
         <input type="password" aria-label="Token de administración" placeholder="Token admin" autoComplete="off" required value={token} onChange={e => setToken(e.target.value)} />
         <input type="file" aria-label="Archivo CSV o XLSX" accept=".csv,.xlsx" required ref={file} />
@@ -54,6 +57,12 @@ export default function Admin({ onChange }) {
         <div className="row"><button disabled={busy}>Subir</button><button type="button" className="ghost" onClick={purge}>Borrar todo</button></div>
         <p className="hint" role="status">{msg}</p>
       </form>
+      <h3>Exportar toda la información</h3>
+      <p className="hint">Todas las elecciones. El Excel incluye además las hojas de partidos y alias; el CSV, solo los resultados.</p>
+      <div className="row">
+        <a className="btn" href="/api/export?formato=xlsx">Excel completo</a>
+        <a className="btn" href="/api/export?formato=csv">CSV completo</a>
+      </div>
       </section>
       <section className="card">
       <h2>Alias de partido</h2>

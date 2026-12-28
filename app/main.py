@@ -38,6 +38,8 @@ def anio(e):
     m = YEAR.search(str(e))
     return int(m.group()) if m else None
 
+DEFAULT_COLORS = [("PP", "#1d84ce"), ("PSC", "#e30613"), ("ERC", "#ffb232"), ("Podem", "#6a2e68"), ("Junts", "#20c0b2")]
+
 def db():
     c = sqlite3.connect(DB)
     c.execute("""CREATE TABLE IF NOT EXISTS resultados(id INTEGER PRIMARY KEY,
@@ -45,6 +47,10 @@ def db():
         votos INTEGER NOT NULL CHECK(votos>=0))""")
     c.execute("CREATE TABLE IF NOT EXISTS alias(clave TEXT PRIMARY KEY, partido TEXT NOT NULL)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_el ON resultados(eleccion)")
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='partidos'").fetchone():
+        c.execute("CREATE TABLE IF NOT EXISTS partidos(nombre TEXT PRIMARY KEY, color TEXT NOT NULL)")
+        c.executemany("INSERT OR IGNORE INTO partidos VALUES(?,?)", DEFAULT_COLORS)
+        c.commit()
     if "anio" not in [r[1] for r in c.execute("PRAGMA table_info(resultados)")]:  # migración
         c.execute("ALTER TABLE resultados ADD COLUMN anio INTEGER")
         for (e,) in c.execute("SELECT DISTINCT eleccion FROM resultados").fetchall():
@@ -111,7 +117,7 @@ async def upload(file: UploadFile = File(...),
 @app.get("/api/elecciones")
 def elecciones():
     with closing(db()) as c:
-        rs = c.execute("SELECT eleccion,tipo,MAX(anio),SUM(votos) FROM resultados GROUP BY eleccion,tipo ORDER BY eleccion").fetchall()
+        rs = c.execute("SELECT eleccion,tipo,MAX(anio),SUM(votos) FROM resultados GROUP BY eleccion,tipo ORDER BY MAX(anio) IS NULL, MAX(anio) DESC, eleccion").fetchall()
     return [{"eleccion": e, "tipo": t, "anio": a, "votos": v} for e, t, a, v in rs]
 
 
@@ -136,7 +142,13 @@ def export(formato: str = Query("csv", pattern="^(csv|xlsx)$"),
         df[col] = df[col].map(safe)
     buf = io.BytesIO()
     if formato == "xlsx":
-        df.to_excel(buf, index=False, engine="openpyxl")
+        with pd.ExcelWriter(buf, engine="openpyxl") as w:
+            df.to_excel(w, index=False, sheet_name="resultados")  # 1ª hoja: reimportable
+            if not eleccion:  # exportación completa: añade configuración
+                with closing(db()) as c:
+                    for hoja, sql in (("partidos", "SELECT nombre,color FROM partidos ORDER BY nombre"),
+                                      ("alias", "SELECT clave AS alias,partido FROM alias ORDER BY partido,clave")):
+                        pd.read_sql_query(sql, c).map(safe).to_excel(w, index=False, sheet_name=hoja)
         mt = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     else:
         buf.write(df.to_csv(index=False).encode("utf-8-sig"))
@@ -155,10 +167,15 @@ def purge(x_token: str = Header("")):
 
 
 @app.get("/api/comparar")
-def comparar(e: list[str] = Query(..., min_length=2, max_length=6)):
+def comparar(e: list[str] = Query(..., min_length=2, max_length=2)):
     if any(len(x) > 80 for x in e):
         raise HTTPException(422, "Nombre de elección demasiado largo")
     e = list(dict.fromkeys(e))
+    if len(e) != 2:
+        raise HTTPException(422, "Selecciona 2 elecciones distintas")
+    with closing(db()) as c:
+        if len(c.execute("SELECT DISTINCT tipo FROM resultados WHERE eleccion IN (?,?)", e).fetchall()) > 1:
+            raise HTTPException(422, "Solo se pueden comparar elecciones del mismo tipo")
     with closing(db()) as c:
         rs = c.execute(f"SELECT eleccion,partido,SUM(votos) FROM resultados WHERE eleccion IN ({','.join('?' * len(e))}) GROUP BY eleccion,partido", e).fetchall()
     tot, par = {}, {}
@@ -187,6 +204,43 @@ def evolucion(tipo: str = Query(..., pattern="^(municipales|generales|senado|eur
     top = sorted(par, key=lambda p: -sum(v for _, v in par[p]))[:200]  # tope de seguridad
     return {"tipo": tipo, "anios": sorted(tot),
             "series": [{"partido": p, "puntos": [{"anio": a, "pct": round(v * 100 / tot[a], 2)} for a, v in sorted(par[p])]} for p in top]}
+
+
+class Partido(BaseModel):
+    nombre: str = Field(min_length=1, max_length=120)
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    anterior: str | None = Field(default=None, max_length=120)  # para renombrar
+
+
+@app.get("/api/partidos")
+def partidos_list():
+    with closing(db()) as c:
+        col = dict(c.execute("SELECT nombre,color FROM partidos"))
+        votos = dict(c.execute("SELECT partido,SUM(votos) FROM resultados GROUP BY partido"))
+    return [{"nombre": n, "color": col.get(n), "votos": votos.get(n, 0)} for n in sorted(set(col) | set(votos), key=str.casefold)]
+
+
+@app.put("/api/partidos")
+def partidos_put(p: Partido, x_token: str = Header("")):
+    auth(x_token)
+    nombre = p.nombre.strip()
+    if not nombre:
+        raise HTTPException(422, "Nombre vacío")
+    with closing(db()) as c, c:
+        if p.anterior and p.anterior != nombre:  # renombra (o fusiona) votos y alias
+            c.execute("UPDATE resultados SET partido=? WHERE partido=?", (nombre, p.anterior))
+            c.execute("UPDATE alias SET partido=? WHERE partido=?", (nombre, p.anterior))
+            c.execute("DELETE FROM partidos WHERE nombre=?", (p.anterior,))
+        c.execute("INSERT OR REPLACE INTO partidos VALUES(?,?)", (nombre, p.color.lower()))
+    return {"ok": True}
+
+
+@app.delete("/api/partidos")
+def partidos_del(nombre: str = Query(..., max_length=120), x_token: str = Header("")):
+    auth(x_token)
+    with closing(db()) as c, c:  # solo quita la configuración; no borra votos
+        c.execute("DELETE FROM partidos WHERE nombre=?", (nombre,))
+    return {"ok": True}
 
 
 class Alias(BaseModel):
